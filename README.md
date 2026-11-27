@@ -8,12 +8,11 @@ over an animated starry night sky.
   updates by itself every day — no external service needed.
 - The phase shown is the Moon at 9 pm Moncton time. Principal phases (New, First Quarter,
   Full, Last Quarter) are labelled on the Moncton calendar day on which they occur.
-- Each Moon is a real photograph re-lit per pixel as a sphere to show the phase. Near the
-  terminator the photo's own crater relief is used for grazing-light shading, so the
-  shadow line is ragged and textured like the real Moon.
+- Each Moon is a real photograph re-lit per pixel as a sphere to show the phase.
 - **Blood Moons:** total lunar eclipses are predicted in the browser (Meeus ch. 54). On the
-  Moncton calendar day of greatest eclipse, that Moon turns red and drips stylised blood,
-  labelled "Blood Moon". The eclipse is marked whether or not it is above Moncton's horizon.
+  Moncton calendar day of greatest eclipse, the photo itself is re-graded into a
+  #A4161A palette and its lower rim drips, the drips being made of the Moon's own
+  surface; it is labelled "Blood Moon". The eclipse is marked whether or not it is above Moncton's horizon.
 
 ## Preview a date
 
