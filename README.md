@@ -11,8 +11,9 @@ over an animated starry night sky.
 - Each Moon is a real photograph re-lit per pixel as a sphere to show the phase.
 - **Blood Moons:** total lunar eclipses are predicted in the browser (Meeus ch. 54). On the
   Moncton calendar day of greatest eclipse, the photo itself is re-graded into a
-  #A4161A palette and its lower rim drips, the drips being made of the Moon's own
-  surface; it is labelled "Blood Moon". The eclipse is marked whether or not it is above Moncton's horizon.
+  soft #A11D33 crimson palette and its lower rim drips. The drips are made of the Moon's
+  own surface: they sway and swell as if about to fall, and every 6–12 s one of them lets
+  go. It is labelled "Blood Moon". The eclipse is marked whether or not it is above Moncton's horizon.
 
 ## Preview a date
 

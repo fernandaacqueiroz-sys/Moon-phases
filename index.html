@@ -70,9 +70,10 @@
     left: 0; top: 0;
     height: auto;
     aspect-ratio: 1 / 1.30;
-    filter: drop-shadow(0 0 12px rgba(164, 22, 26, 0.35));
+    filter: drop-shadow(0 0 12px rgba(161, 29, 51, 0.3));
   }
-  .blood .phase { color: rgba(205, 72, 72, 0.85); }
+  .blood .phase { color: rgba(200, 104, 118, 0.9); }
+  .weekday, .date, .phase { position: relative; z-index: 1; }
   .weekday {
     font-weight: 600;
     font-size: clamp(11px, 1.55cqi, 15px);
@@ -347,13 +348,13 @@
      made of the Moon's own surface stretched downward, so they read as
      the Moon bleeding rather than as something laid on top.
      ------------------------------------------------------------------ */
-  const BLOOD_STOPS = [          // [position, r, g, b] — luminance → colour
-    [0.00,  10,  2,  3],
-    [0.22,  46,  6,  8],
-    [0.50, 120, 16, 20],
-    [0.70, 164, 22, 26],         // #A4161A — the dominant mid-tone
-    [0.86, 196, 74, 66],
-    [1.00, 228, 152, 132]
+  const BLOOD_STOPS = [          // [position, r, g, b] — luminance → colour (soft, muted crimson)
+    [0.00,  12,   4,   7],
+    [0.22,  42,  11,  18],
+    [0.50, 108,  24,  40],
+    [0.70, 161,  29,  51],       // #A11D33 — the dominant mid-tone
+    [0.86, 176,  72,  84],
+    [1.00, 204, 138, 140]
   ];
   function bloodColor(v, out) {
     v = clamp01(v);
@@ -366,165 +367,218 @@
   }
 
   const BLOOD_H = 1.30;            // blood canvas is taller than wide, for the drips
-  // [centre x (0..1), starts this far inside the rim (×N), hangs this far below it (×N), half-width (×N)]
+  // [centre x (0..1), starts this far inside the rim (×N), hangs this far below it (×N), width (×N)]
   const DRIPS = [
-    [0.355, 0.07, 0.065, 0.017],
-    [0.468, 0.12, 0.115, 0.022],
-    [0.585, 0.05, 0.045, 0.015],
-    [0.672, 0.09, 0.085, 0.019]
+    [0.352, 0.060, 0.060, 0.017],
+    [0.466, 0.100, 0.098, 0.021],
+    [0.578, 0.045, 0.040, 0.014],
+    [0.668, 0.080, 0.078, 0.018]
   ];
 
-  // Returns { base: ImageData, tip: {x, y, w} } for the animation
-  function buildBloodMoon() {
+  // Tone curve: lift the photo's range (≈0.05–0.75) to fill the palette
+  const bloodTone = L => Math.pow(clamp01((L - 0.02) / 0.72), 0.85);
+
+  // Smooth union of two signed distances (so the neck melts into the bulb)
+  function smin(a, b, k) {
+    const h = clamp01(0.5 + 0.5 * (b - a) / k);
+    return b * (1 - h) + a * h - k * h * (1 - h);
+  }
+
+  function createBloodMoon(canvas) {
     const N = MOON_PX, H = Math.round(N * BLOOD_H);
     const R = N / 2 / 1.02, c = (N - 1) / 2;
-    const img = new ImageData(N, H);
-    const dst = img.data, col = [0, 0, 0];
+    canvas.width = N; canvas.height = H;
+    const g = canvas.getContext("2d");
     const rimY = x => c + Math.sqrt(Math.max(0, R * R - (x - c) ** 2));
     const lumAt = (x, y) => {
       x = Math.min(N - 1, Math.max(0, Math.round(x)));
       y = Math.min(N - 1, Math.max(0, Math.round(y)));
       return moonLum[y * N + x];
     };
-    // Tone curve: lift the photo's range (≈0.05–0.75) to fill the palette
-    const tone = L => Math.pow(clamp01((L - 0.02) / 0.72), 0.85);
 
-    const drips = DRIPS.map(([fx, fin, fout, fw]) => {
-      const cx = fx * (N - 1), w = fw * N, rim = rimY(cx);
-      const root = rim - fin * N, len = (fin + fout) * N, bulbR = w * 1.3;
-      return { cx, w, rim, root, len, bulbR, bulbY: root + len - bulbR };
-    });
-
-    // Drip coverage at a pixel: 0..1 (antialiased), plus position across the drip
-    function dripAt(x, y) {
-      let best = 0, across = 0, drip = null;
-      for (const d of drips) {
-        if (y < d.root - 1 || y > d.bulbY + d.bulbR + 1) continue;
-        // body: a thin wet run on the face that gathers and widens at the rim,
-        // then thins slightly before the hanging bulb
-        const start = smooth(d.root, d.root + (d.rim - d.root) * 0.7, y);
-        const flare = 0.55 + 0.45 * start + 0.7 * Math.exp(-Math.abs(y - d.rim) / 4);
-        const neck = 1 - 0.18 * smooth(d.bulbY - d.bulbR * 3, d.bulbY, y);
-        const hw = d.w * flare * neck;
-        let cov = y <= d.bulbY ? clamp01(hw - Math.abs(x - d.cx) + 0.5) * (0.35 + 0.65 * start) : 0;
-        const bd = Math.hypot(x - d.cx, y - d.bulbY);
-        cov = Math.max(cov, clamp01(d.bulbR - bd + 0.5));
-        if (cov > best) {
-          best = cov; drip = d;
-          across = (x - d.cx) / Math.max(hw, y > d.bulbY - 1 ? d.bulbR : hw);
-        }
-      }
-      return { cov: best, across: Math.max(-1, Math.min(1, across)), d: drip };
-    }
-
-    for (let y = 0; y < H; y++) {
+    // ---- 1. The disk, re-graded once (the photo itself, recoloured)
+    const base = new ImageData(N, H);
+    const bd = base.data, col = [0, 0, 0];
+    const diskV = new Float32Array(N * H);
+    const diskA = new Float32Array(N * H);
+    for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
-        const i = (y * N + x) * 4;
-        const nx = (x - c) / R, ny = (y - c) / R;
-        const r = Math.hypot(nx, ny);
-        const diskA = y < N ? clamp01((1 - r) * R + 0.5) : 0;
-        const { cov, across, d } = dripAt(x, y);
-        if (diskA <= 0 && cov <= 0) { dst[i + 3] = 0; continue; }
-
-        // --- the disk, re-graded
-        let v = 0;
-        if (diskA > 0) {
-          const L = moonLum[y * N + x];
-          // copper light is a little stronger toward the upper-left limb, as in real totality
-          const glow = 0.86 + 0.18 * smooth(-1, 1, -nx * 0.6 - ny * 0.8);
-          const limb = 0.92 + 0.08 * Math.sqrt(Math.max(0, 1 - r * r));
-          v = tone(L) * glow * limb;
-        }
-
-        // --- the drip: the Moon's own texture, smeared down from where it leaves the rim
-        let dv = 0, spec = 0;
-        if (cov > 0) {
-          const pull = Math.max(0, y - d.root);
-          const sy = Math.min(y, d.rim - 3) - Math.min(8, pull * 0.25);
-          const sxp = d.cx + across * d.w * 0.9;
-          const L = (lumAt(sxp, sy) + lumAt(sxp, sy - 3) + lumAt(sxp, sy - 6)) / 3;
-          const roundness = Math.sqrt(Math.max(0, 1 - across * across));
-          dv = tone(L) * (0.62 + 0.30 * roundness) * (1 - 0.25 * smooth(0, d.len, pull));
-          // a soft wet sheen down the left side of each drip
-          spec = 0.22 * Math.exp(-(((across + 0.42) / 0.22) ** 2)) * smooth(d.root, d.rim, y);
-        }
-
-        // blend the drip into the disk where it starts, so there is no seam
-        let finalV, alpha;
-        if (diskA > 0 && cov > 0) {
-          const m = cov * 0.9;
-          finalV = v * (1 - m) + dv * m;
-          alpha = Math.max(diskA, cov);
-        } else if (diskA > 0) {
-          finalV = v; alpha = diskA;
-        } else {
-          finalV = dv; alpha = cov;
-        }
-        bloodColor(finalV, col);
-        dst[i]     = Math.min(255, col[0] + spec * 255 * 0.85);
-        dst[i + 1] = Math.min(255, col[1] + spec * 255 * 0.55);
-        dst[i + 2] = Math.min(255, col[2] + spec * 255 * 0.50);
-        dst[i + 3] = 255 * alpha;
+        const p = y * N + x, i = p * 4;
+        const nx = (x - c) / R, ny = (y - c) / R, r = Math.hypot(nx, ny);
+        const a = clamp01((1 - r) * R + 0.5);
+        if (a <= 0) continue;
+        // copper light a little stronger toward the upper-left limb, as in real totality
+        const glow = 0.88 + 0.16 * smooth(-1, 1, -nx * 0.6 - ny * 0.8);
+        const limb = 0.92 + 0.08 * Math.sqrt(Math.max(0, 1 - r * r));
+        const v = bloodTone(moonLum[p]) * glow * limb;
+        diskV[p] = v; diskA[p] = a;
+        bloodColor(v, col);
+        bd[i] = col[0]; bd[i + 1] = col[1]; bd[i + 2] = col[2]; bd[i + 3] = 255 * a;
       }
     }
-    const longest = drips.reduce((a, b) => (b.len > a.len ? b : a));
-    return { base: img, tip: { x: longest.cx, y: longest.bulbY, w: longest.bulbR } };
-  }
 
-  // A drop forming at the longest drip and falling away, drawn in the same palette
-  function makeDropSprite(r) {
-    const S = Math.ceil(r * 2 + 4), cv = document.createElement("canvas");
-    cv.width = cv.height = S;
-    const g = cv.getContext("2d"), im = g.createImageData(S, S), col = [0, 0, 0];
-    const c = (S - 1) / 2;
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const i = (y * S + x) * 4, dx = (x - c) / r, dy = (y - c) / r;
-      const d = Math.hypot(dx, dy);
-      const a = clamp01((1 - d) * r + 0.5);
-      if (a <= 0) continue;
-      const round = Math.sqrt(Math.max(0, 1 - d * d));
-      bloodColor(0.42 + 0.22 * round - 0.08 * dy, col);
-      const spec = 0.3 * Math.exp(-(((dx + 0.35) / 0.25) ** 2 + ((dy + 0.35) / 0.25) ** 2));
-      im.data[i]     = Math.min(255, col[0] + spec * 220);
-      im.data[i + 1] = Math.min(255, col[1] + spec * 140);
-      im.data[i + 2] = Math.min(255, col[2] + spec * 130);
-      im.data[i + 3] = 255 * a;
+    // ---- 2. Drips: their geometry changes every frame, their colour comes from the rim texture
+    const drips = DRIPS.map(([fx, fin, fout, fw], k) => {
+      const cx = fx * (N - 1), rim = rimY(cx), w = fw * N;
+      return {
+        cx, rim, w,
+        root: rim - fin * N,
+        ext0: fout * N,              // resting length below the rim
+        b0: w * 1.18,                // resting bulb radius
+        ph1: k * 1.7 + 0.3, ph2: k * 2.9 + 1.1,
+        sp1: 1.5 + k * 0.23, sp2: 0.83 + k * 0.11,
+        // live values
+        ext: fout * N, b: w * 1.18, sway: 0, neck: 1,
+        state: "idle", t0: 0
+      };
+    });
+    const falling = [];
+    const top = Math.floor(Math.min(...drips.map(d => d.root))) - 2;
+
+    // Distance field of one hanging drip at (x, y)
+    function dripSDF(d, x, y) {
+      const tipY = d.rim + d.ext;                  // centre of the bulb
+      const bx = d.cx + d.sway;
+      // body: wide where it gathers at the rim, tapering into a thin neck
+      const yy = Math.min(Math.max(y, d.root), tipY);
+      const s = clamp01((yy - d.rim) / Math.max(1, d.ext));
+      const gather = Math.exp(-(((yy - d.rim) / 5) ** 2));
+      const rad = d.w * ((0.55 + 0.65 * gather) * (1 - 0.55 * s * s) * (s > 0 ? d.neck : 1)
+                        + 0.1 * (1 - smooth(d.root, d.rim, yy)));
+      const xc = d.cx + d.sway * s;
+      const body = Math.hypot(x - xc, y - yy) - rad;
+      // bulb: a teardrop, slightly heavier at the bottom
+      const dx = x - bx, dy = y - tipY;
+      const ry = dy > 0 ? d.b * 1.12 : d.b * 1.25;
+      const bulb = (Math.hypot(dx / d.b, dy / ry) - 1) * d.b;
+      return { sdf: smin(body, bulb, d.w * 0.9), across: (x - bx) / Math.max(rad, d.b), tipY };
     }
-    g.putImageData(im, 0, 0);
-    return cv;
+
+    const frame = new ImageData(N, H - top);
+    function draw() {
+      const fd = frame.data;
+      // copy the static disk rows we are about to redraw
+      fd.set(bd.subarray(top * N * 4, H * N * 4));
+      for (let y = top; y < H; y++) {
+        for (let x = 0; x < N; x++) {
+          let cov = 0, across = 0, best = null, sdfBest = 1e9;
+          for (const d of drips) {
+            if (Math.abs(x - d.cx) > d.w * 3 + 3) continue;
+            const r = dripSDF(d, x, y);
+            if (r.sdf < sdfBest) { sdfBest = r.sdf; best = d; across = r.across; }
+          }
+          let fallCov = 0, fallAcross = 0, fallA = 1;
+          for (const f of falling) {
+            const dx = (x - f.x) / f.r, dy = (y - f.y) / (f.r * f.stretch);
+            const sd = (Math.hypot(dx, dy) - 1) * f.r;
+            const fc = clamp01(0.5 - sd);
+            if (fc > fallCov) { fallCov = fc; fallAcross = dx; fallA = f.alpha; }
+          }
+          if (best) {
+            cov = clamp01(0.5 - sdfBest);
+            // a faint wet run on the face, fully formed by the time it reaches the rim
+            cov *= 0.3 + 0.7 * smooth(best.root, best.root + (best.rim - best.root) * 0.7, y);
+          }
+          if (cov <= 0 && fallCov <= 0) continue;
+
+          const p = y * N + x, i = (p - top * N) * 4;
+          let v, spec = 0, a;
+          if (cov >= fallCov * fallA) {
+            across = Math.max(-1, Math.min(1, across));
+            const pull = Math.max(0, y - best.root);
+            const sy = Math.min(y, best.rim - 3) - Math.min(8, pull * 0.25);
+            const sxp = best.cx + across * best.w * 0.9;
+            const L = (lumAt(sxp, sy) + lumAt(sxp, sy - 3) + lumAt(sxp, sy - 6)) / 3;
+            const round = Math.sqrt(Math.max(0, 1 - across * across));
+            v = bloodTone(L) * (0.6 + 0.32 * round) * (1 - 0.2 * smooth(best.rim, best.rim + best.ext0 * 1.6, y));
+            spec = 0.2 * Math.exp(-(((across + 0.4) / 0.24) ** 2)) * smooth(best.root, best.rim, y);
+            a = cov;
+            if (diskA[p] > 0 && y < N) {           // melt into the surface, no seam
+              v = diskV[p] * (1 - cov * 0.9) + v * cov * 0.9;
+              a = Math.max(diskA[p], cov);
+            }
+          } else {
+            const round = Math.sqrt(Math.max(0, 1 - fallAcross * fallAcross));
+            v = 0.42 + 0.2 * round;
+            spec = 0.22 * Math.exp(-(((fallAcross + 0.4) / 0.25) ** 2));
+            a = fallCov * fallA;
+            if (y < N && diskA[p] > 0) a = Math.max(a, diskA[p]);
+          }
+          bloodColor(v, col);
+          fd[i]     = Math.min(255, col[0] + spec * 200);
+          fd[i + 1] = Math.min(255, col[1] + spec * 130);
+          fd[i + 2] = Math.min(255, col[2] + spec * 135);
+          fd[i + 3] = 255 * a;
+        }
+      }
+      g.putImageData(frame, 0, top);
+    }
+
+    // ---- 3. Motion: drips swell and sway, threatening to fall; now and then one does
+    let nextDrop = 2500 + Math.random() * 3000;
+    function step(now) {
+      const t = now / 1000;
+      if (now > nextDrop && drips.every(d => d.state === "idle")) {
+        const d = drips[Math.floor(Math.random() * drips.length)];
+        d.state = "stretch"; d.t0 = now;
+        nextDrop = now + 5500 + Math.random() * 6500;   // a real drop every ~6–12 s
+      }
+      for (const d of drips) {
+        // idle "threatening" wobble: slow swell plus a quicker shiver
+        const wob = Math.sin(t * d.sp1 * Math.PI * 2 / 2.4 + d.ph1);
+        const shiver = Math.sin(t * d.sp2 * Math.PI * 2 / 0.9 + d.ph2);
+        let ext = d.ext0 * (1 + 0.14 * wob + 0.05 * shiver);
+        let b = d.b0 * (1 + 0.07 * wob);
+        let neck = 1;
+        d.sway = 0.35 * Math.sin(t * 1.3 + d.ph2);
+
+        if (d.state === "stretch") {
+          const s = clamp01((now - d.t0) / 900);
+          const e = s * s;
+          ext *= 1 + 0.75 * e;               // the bulb sinks, heavier and heavier
+          b *= 1 + 0.18 * e;
+          neck = 1 - 0.6 * e;                // the neck thins out…
+          if (s >= 1) {                       // …and lets go
+            falling.push({ x: d.cx + d.sway, y: d.rim + ext, r: b * 0.95, v: 0, stretch: 1.15, alpha: 1 });
+            d.state = "recoil"; d.t0 = now;
+          }
+        } else if (d.state === "recoil") {
+          const s = (now - d.t0) / 1000;
+          // snaps back with a small springy bounce, then a new bulb gathers
+          ext *= 1 - 0.55 * Math.exp(-s * 3.2) * Math.cos(s * 9);
+          b *= 0.45 + 0.55 * smooth(0, 1.6, s);
+          if (s > 1.8) d.state = "idle";
+        }
+        d.ext = ext; d.b = b; d.neck = neck;
+      }
+      for (const f of falling) {
+        f.v += 0.0009 * 16;                   // gravity, px per ms per frame
+        f.y += f.v * 16;
+        f.stretch = Math.min(1.6, 1.15 + f.v * 0.6);
+        f.alpha = 1 - smooth(N * 1.04, H - 2, f.y);
+      }
+      for (let i = falling.length - 1; i >= 0; i--) if (falling[i].alpha <= 0.01) falling.splice(i, 1);
+      draw();
+    }
+
+    g.putImageData(base, 0, 0);
+    step(performance.now());
+    return step;
   }
 
   const bloodAnims = [];
   function paintBloodMoon(canvas) {
-    const N = MOON_PX;
-    const { base, tip } = buildBloodMoon();
-    canvas.width = N; canvas.height = base.height;
-    const g = canvas.getContext("2d");
-    g.putImageData(base, 0, 0);
-    bloodAnims.push({ g, base, tip, sprite: makeDropSprite(tip.w * 0.95) });
+    bloodAnims.push(createBloodMoon(canvas));
   }
 
+  let lastBlood = 0;
   function animateBlood(now) {
-    for (const a of bloodAnims) {
-      const { g, base, tip, sprite } = a;
-      const H = base.height, P = 4200, t = (now % P) / P;
-      g.putImageData(base, 0, 0);
-      // 0–0.45 swell at the tip, 0.45–0.75 fall and fade, then rest
-      let y = tip.y + tip.w * 0.6, s = 0, alpha = 1;
-      if (t < 0.45) s = smooth(0, 0.45, t);
-      else if (t < 0.75) {
-        const f = (t - 0.45) / 0.30;
-        s = 1 - 0.15 * f;
-        y += f * f * MOON_PX * 0.13;
-        alpha = 1 - smooth(0.55, 1, f);
-      } else continue;
-      if (s <= 0.02) continue;
-      g.globalAlpha = alpha;
-      const w = sprite.width * s, h = sprite.height * s * (1 + 0.25 * (t > 0.45 ? 1 : s));
-      g.drawImage(sprite, tip.x - w / 2, y - h / 2, w, h);
-      g.globalAlpha = 1;
+    if (!bloodAnims.length) return;
+    if (now - lastBlood > 32) {              // ~30 fps is plenty for slow liquid
+      lastBlood = now;
+      for (const step of bloodAnims) step(now);
     }
-    if (bloodAnims.length && !reduceMotionPref) requestAnimationFrame(animateBlood);
+    requestAnimationFrame(animateBlood);
   }
   const reduceMotionPref = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -634,7 +688,7 @@
       cell.append(wrap, wd, dt, ph);
       daysEl.append(cell);
     }
-    if (bloodAnims.length && !hadAnims) requestAnimationFrame(animateBlood);
+    if (bloodAnims.length && !hadAnims && !reduceMotionPref) requestAnimationFrame(animateBlood);
   }
 
   /* ------------------------------------------------------------------
