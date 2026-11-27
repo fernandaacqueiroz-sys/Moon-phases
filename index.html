@@ -15,7 +15,8 @@
     --faint: rgba(233, 230, 223, 0.38);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; background: var(--sky); overflow: hidden; }
+  /* Transparent page, so the widget's rounded corners show Notion's own background */
+  html, body { height: 100%; background: transparent; overflow: hidden; }
   body {
     font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
     color: var(--text);
@@ -124,6 +125,13 @@
 <script>
 (() => {
   "use strict";
+
+  // Optional: ?bg=191919 paints the area outside the rounded corners with that colour,
+  // in case an embed host shows the transparent corners as white.
+  const bgParam = new URLSearchParams(location.search).get("bg");
+  if (bgParam && /^[0-9a-fA-F]{3,8}$/.test(bgParam)) {
+    document.documentElement.style.background = "#" + bgParam;
+  }
 
   /* ------------------------------------------------------------------
      Settings

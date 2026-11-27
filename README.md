@@ -26,6 +26,8 @@ Add `?date=YYYY-MM-DD` to the URL to start the calendar on that day, e.g.
 2. In Notion, type `/embed` and paste the Pages URL
    (`https://<user>.github.io/<repo>/`).
 3. Resize the embed to a wide, low block (about 160–180 px tall).
+   The page background is transparent so the rounded corners show Notion's background.
+   If a host shows white corners, add `?bg=191919` (Notion dark mode) or `?bg=ffffff`.
 
 ## Credits
 
